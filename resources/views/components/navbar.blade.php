@@ -6,10 +6,17 @@
     </a>
     <ul class="navbar-nav ms-auto align-items-center">
       {{-- Switch Layout Button --}}
+      @if(auth()->check() && \App\Http\Controllers\LoginController::isItAdmin(auth()->user()->nip))
+      <li class="nav-item me-2">
+        <a href="{{ route('it.logs.index') }}" class="btn btn-outline-dark btn-sm mt-1 d-flex align-items-center gap-1" aria-label="Buka halaman IT Error Log">
+          <i class="bi bi-terminal" aria-hidden="true"></i> <span class="d-none d-md-inline">IT Log</span>
+        </a>
+      </li>
+      @endif
       @if(auth()->check() && auth()->user()->role >= 2)
       <li class="nav-item me-2">
         <a href="{{ route('report.index') }}" class="btn btn-primary btn-sm mt-1 d-flex align-items-center gap-1">
-          <i class="bi bi-speedometer2"></i> <span class="d-none d-md-inline">Report</span>
+          <i class="bi bi-speedometer2" aria-hidden="true"></i> <span class="d-none d-md-inline">Report</span>
         </a>
       </li>
       @endif

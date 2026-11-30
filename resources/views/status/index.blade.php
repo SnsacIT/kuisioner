@@ -238,6 +238,10 @@
                     $.ajax({
                         url: '{{ route("status.data") }}',
                         method: 'GET',
+                        dataType: 'json',
+                        headers: {
+                            'Accept': 'application/json'
+                        },
                         data: {
                             tanggal: tanggal
                         },
@@ -254,15 +258,51 @@
                             $('#filter-nip').trigger('change');
                             $('#filter-status').trigger('change');
                         },
-                        error: function(err) {
+                        error: function(err, textStatus) {
                             console.error("Gagal mengambil data tanggal", err);
                             $('#table-rekap').css('opacity', '1');
+                            if (typeof window.kuisionerQueueNetworkError === 'function') {
+                                const netMsg = textStatus === 'timeout'
+                                    ? 'Timeout saat memuat filter status kuisioner.'
+                                    : (textStatus === 'parsererror'
+                                        ? 'Respons filter status kuisioner tidak valid (non-JSON).'
+                                        : 'Koneksi jaringan/proxy gagal saat memuat filter status kuisioner.');
+                                window.kuisionerQueueNetworkError(err, textStatus, netMsg);
+                            }
+                            const status = err && typeof err.status === 'number' ? err.status : 0;
+                            const msg = status === 401 || status === 419
+                                ? 'Sesi login atau halaman telah kedaluwarsa (HTTP ' + status + '). Silakan muat ulang halaman dan login kembali.'
+                                : (status === 0
+                                    ? 'Koneksi jaringan terputus saat memuat data filter. Periksa koneksi internet Anda lalu coba lagi.'
+                                    : 'Gagal memuat data filter dari server (HTTP ' + status + '). Silakan coba lagi atau muat ulang halaman.');
+                            if (typeof Swal !== 'undefined') {
+                                Swal.fire({
+                                    icon: 'error',
+                                    title: 'Gagal Memuat Data',
+                                    text: msg,
+                                    confirmButtonColor: '#667eea'
+                                });
+                            } else {
+                                alert(msg);
+                            }
                         }
                     });
                 });
             },
-            error: function(xhr) {
-                $('#loading-spinner').html('<div class="alert alert-danger">Gagal mengambil data dari server. Silakan muat ulang halaman.</div>');
+            error: function(xhr, textStatus) {
+                if (typeof window.kuisionerQueueNetworkError === 'function') {
+                    const netMsg = textStatus === 'timeout'
+                        ? 'Timeout saat mengambil awal data status kuisioner.'
+                        : (textStatus === 'parsererror'
+                            ? 'Respons awal status kuisioner tidak valid (non-JSON).'
+                            : 'Koneksi jaringan/proxy gagal saat mengambil awal data status kuisioner.');
+                    window.kuisionerQueueNetworkError(xhr, textStatus, netMsg);
+                }
+                const status = xhr && typeof xhr.status === 'number' ? xhr.status : 0;
+                const detail = status === 0
+                    ? 'Koneksi jaringan terputus.'
+                    : 'Server merespons dengan status HTTP ' + status + '.';
+                $('#loading-spinner').html('<div class="alert alert-danger">Gagal mengambil data dari server (' + detail + '). Silakan muat ulang halaman.</div>');
                 console.error(xhr.responseText);
             }
         });

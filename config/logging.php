@@ -73,6 +73,19 @@ return [
             'replace_placeholders' => true,
         ],
 
+        'kuisioner_error' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/kuisioner-error.log'),
+            'level' => 'debug',
+            'days' => 30,
+            'formatter' => \Monolog\Formatter\JsonFormatter::class,
+            'formatter_with' => [
+                'batchMode' => \Monolog\Formatter\JsonFormatter::BATCH_MODE_NEWLINES,
+                'appendNewline' => true,
+            ],
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),

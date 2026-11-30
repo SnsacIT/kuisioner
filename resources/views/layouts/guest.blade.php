@@ -41,7 +41,7 @@
                                 <label class="form-label fw-bold" for="nip">NIP</label>
                                 <div class="input-group has-validation">
                                     <span class="input-group-text"><i class="bi bi-person"></i></span>
-                                    <input value="{{ old('nip') }}" type="text" inputmode="numeric" pattern="[0-9]*" class="form-control" name="nip"
+                                    <input value="{{ old('nip') }}" type="text" class="form-control" name="nip"
                                         id="nip" placeholder="Masukkan NIP" autocomplete="username" required>
                                 </div>
                             </div>

@@ -12,6 +12,12 @@
                             
                             <form action="{{ route('kuisioner.storeCabang') }}" method="POST" id="cabangForm">
                                 @csrf
+                                @include('layouts.partials.form-diag-fields', [
+                                    'stepId' => 'cabang_saat_ini',
+                                    'stepType' => 'cabang_current',
+                                    'stepLabel' => 'Tahap Awal 2/3: Cabang Saat Ini',
+                                    'cabangSelector' => 'select[name="dealercabang_id"]',
+                                ])
                                 
                                 <div class="cabang-block mb-3 p-3 p-md-4 border rounded bg-white shadow-sm">
                                     <div class="row g-4">

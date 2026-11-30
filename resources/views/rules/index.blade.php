@@ -9,6 +9,11 @@
                         <div class="card-body p-3 p-md-5">
                             <form action="{{ route('kuisioner.start') }}" method="POST">
                                 @csrf
+                                @include('layouts.partials.form-diag-fields', [
+                                    'stepId' => 'rules_start',
+                                    'stepType' => 'rules',
+                                    'stepLabel' => 'Tahap Awal 1/3: Pernyataan Integritas',
+                                ])
 
                                 <h6 class="mb-3 text-primary border-bottom pb-2 text-start fw-bold">Data Informasi</h6>
                                 <div class="row g-3 mb-4 text-start">

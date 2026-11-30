@@ -13,7 +13,12 @@
                             
                             <form id="formKuisioner" action="#" method="POST" class="text-start mt-4">
                                 @csrf
-                                
+
+                                <div class="alert alert-warning d-none mb-3 text-start small" id="sessionKeepAliveAlert" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                    <span id="sessionKeepAliveAlertText"></span>
+                                </div>
+
                                 {{-- Penanda Progress --}}
                                 <div class="mb-3 d-flex justify-content-between align-items-center text-muted small fw-bold" id="progressIndicatorBox">
                                     <span id="currentCabangIndicator" class="badge bg-warning text-dark px-3 py-2 rounded-pill shadow-sm"></span>
@@ -518,6 +523,54 @@
             }
         });
 
+        function getCurrentStepDiagnostic(cidOverride) {
+            const stepId = currentFlow[currentIndex] || '';
+            const $activeStep = stepId ? $('#step_' + stepId) : $();
+            const cid = cidOverride || ($activeStep.length ? $activeStep.data('cid') : null) || null;
+            const stepType = $activeStep.length ? ($activeStep.data('type') || '') : '';
+            const qid = $activeStep.length ? ($activeStep.data('qid') || null) : null;
+            const totalSteps = Math.max(0, currentFlow.length - 1);
+            const stepLabel = (stepId === 'submit')
+                ? 'Halaman Submit Akhir'
+                : ('Tahap ' + (currentIndex + 1) + ' dari ' + totalSteps);
+
+            let cabangNama = null;
+            if (cid) {
+                const cData = cabangsData.find(c => c.id == cid);
+                if (cData && cData.dealer_cabang && cData.dealer_cabang.cabang) {
+                    cabangNama = cData.dealer_cabang.cabang;
+                }
+            }
+
+            let pertanyaanText = '';
+            if (stepType === 'utama1') {
+                pertanyaanText = '1. Apakah Anda pernah melakukan, membantu, atau terlibat tindakan tidak sesuai prosedur?';
+            } else if (stepType === 'utama2') {
+                pertanyaanText = '2. Apakah Anda pernah mengetahui, melihat, atau menerima informasi tindakan tidak sesuai prosedur?';
+            } else if (stepType === 'konfirmasi') {
+                pertanyaanText = 'Konfirmasi Jawaban Cabang';
+            } else if (stepId === 'submit') {
+                pertanyaanText = 'Saran Perbaikan & Penyelesaian Formulir';
+            } else if (qid) {
+                const qData = pertanyaansData.find(p => p.id == qid);
+                if (qData && qData.pertanyaan) {
+                    pertanyaanText = String(qData.pertanyaan).slice(0, 500);
+                }
+            }
+
+            return {
+                cid: cid,
+                cabang_nama: cabangNama,
+                step_id: stepId,
+                step_type: stepType,
+                step_label: stepLabel,
+                qid: qid,
+                pertanyaan_text: pertanyaanText
+            };
+        }
+
+        window.getKuisionerStepDiagnostic = getCurrentStepDiagnostic;
+
         // AJAX Save Cabang (Global Function)
         window.saveCabang = function(cid) {
             let currentStepId = currentFlow[currentIndex];
@@ -525,11 +578,19 @@
                 return;
             }
 
+            const stepDiag = getCurrentStepDiagnostic(cid);
+
             // Kumpulkan data yang berkaitan dengan cid ini saja
             let formData = new FormData($('#formKuisioner')[0]);
             let ajaxData = {
                 _token: formData.get('_token'),
                 cid: cid,
+                diag_cabang_nama: stepDiag.cabang_nama,
+                diag_step_id: stepDiag.step_id,
+                diag_step_type: stepDiag.step_type,
+                diag_step_label: stepDiag.step_label,
+                diag_qid: stepDiag.qid,
+                diag_pertanyaan_text: stepDiag.pertanyaan_text,
                 is_melakukan: $('#is_melakukan_' + cid).val(),
                 is_mengetahui: $('#is_mengetahui_' + cid).val(),
                 is_mengetahui2: $('#is_mengetahui2_' + cid).val(),
@@ -565,9 +626,15 @@
             $.ajax({
                 url: '{{ route('kuisioner.storeCabangJawaban') }}',
                 type: 'POST',
+                dataType: 'json',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': ajaxData._token
+                },
+                timeout: 30000,
                 data: ajaxData,
                 success: function(response) {
-                    if (response.success) {
+                    if (response && response.success) {
                         Swal.fire({
                             icon: 'success',
                             title: 'Berhasil!',
@@ -589,14 +656,180 @@
                             renderStep();
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                         });
+                    } else {
+                        btn.html(btnOriginalHtml).prop('disabled', false);
+                        const msg = (response && response.message) ? response.message : 'Respons server tidak valid saat menyimpan data.';
+                        Swal.fire('Terjadi Kesalahan', msg, 'error');
                     }
                 },
-                error: function(xhr) {
+                error: function(xhr, textStatus) {
                     btn.html(btnOriginalHtml).prop('disabled', false);
-                    Swal.fire('Terjadi Kesalahan', 'Gagal menyimpan data. Silakan coba lagi.', 'error');
+                    if (typeof window.kuisionerQueueNetworkError === 'function') {
+                        const netMsg = textStatus === 'timeout'
+                            ? 'Timeout 30 detik saat menyimpan cabang.'
+                            : (textStatus === 'parsererror'
+                                ? 'Respons server tidak valid (non-JSON/HTML proxy) saat menyimpan cabang.'
+                                : 'Koneksi terputus / server proxy tidak merespons saat menyimpan cabang.');
+                        window.kuisionerQueueNetworkError(xhr, textStatus, netMsg, stepDiag);
+                    }
+                    const errInfo = formatSaveError(xhr, textStatus);
+                    Swal.fire({
+                        icon: 'error',
+                        title: errInfo.title,
+                        html: errInfo.html,
+                        confirmButtonColor: '#0d6efd'
+                    });
                 }
             });
         };
+
+        function escapeHtml(str) {
+            return $('<div>').text(str == null ? '' : String(str)).html();
+        }
+
+        function formatSaveError(xhr, textStatus) {
+            const status = xhr ? xhr.status : 0;
+            const serverMsg = (xhr && xhr.responseJSON && xhr.responseJSON.message)
+                ? String(xhr.responseJSON.message).trim()
+                : '';
+
+            const statusGuide = {
+                419: {
+                    title: 'Sesi Halaman Kedaluwarsa (419)',
+                    detail: 'Token keamanan (CSRF) atau sesi halaman sudah habis karena terlalu lama tidak ada aktivitas ke server. Jangan langsung tutup halaman jika ingin menyalin jawaban esai Anda, lalu muat ulang atau login ulang untuk melanjutkan.'
+                },
+                401: {
+                    title: 'Sesi Login Berakhir (401)',
+                    detail: 'Sesi login Anda sudah berakhir. Jangan tutup halaman sebelum menyalin jawaban penting bila perlu, lalu silakan login kembali.'
+                },
+                403: {
+                    title: 'Sesi Kuisioner Ditolak (403)',
+                    detail: 'Sesi kuisioner aktif tidak ditemukan atau akses ditolak. Kemungkinan sesi sudah kedaluwarsa/selesai atau Anda membuka sesi di tab/perangkat lain.'
+                },
+                404: {
+                    title: 'Cabang Tidak Sesuai Sesi (404)',
+                    detail: 'Data cabang ini tidak cocok dengan sesi kuisioner yang sedang aktif (biasanya karena memulai kuisioner baru di tab lain atau menekan tombol Back).'
+                },
+                422: {
+                    title: 'Data Tidak Valid (422)',
+                    detail: 'Sebagian data yang dikirim tidak lolos validasi server.'
+                }
+            };
+
+            let title;
+            let detail;
+
+            if (status === 0) {
+                if (textStatus === 'timeout') {
+                    title = 'Waktu Koneksi Habis (Timeout)';
+                    detail = 'Server tidak merespons dalam 30 detik. Jawaban Anda masih tersimpan sementara di halaman ini — silakan periksa koneksi internet lalu klik Simpan lagi.';
+                } else {
+                    title = 'Koneksi Terputus';
+                    detail = 'Tidak dapat terhubung ke server (jaringan terputus, mode offline, atau perpindahan Wi-Fi/seluler). Jawaban Anda masih tersimpan sementara di halaman ini — silakan cek koneksi lalu klik Simpan lagi.';
+                }
+            } else if (statusGuide[status]) {
+                title = statusGuide[status].title;
+                detail = statusGuide[status].detail;
+            } else if (status >= 500) {
+                title = 'Gangguan Server (' + status + ')';
+                detail = 'Terjadi kesalahan pada server atau database saat menyimpan data. Silakan coba beberapa saat lagi atau kirim screenshot pesan ini ke tim IT.';
+            } else {
+                title = 'Gagal Menyimpan Data (' + status + ')';
+                detail = 'Terjadi kegagalan saat mengirim jawaban ke server. Silakan coba lagi atau kirim screenshot pesan ini ke tim IT.';
+            }
+
+            const statusText = (xhr && xhr.statusText && xhr.statusText !== 'error') ? ' - ' + xhr.statusText : '';
+            const diagLines = [
+                status === 0
+                    ? ('<div><strong>Status:</strong> ' + (textStatus === 'timeout'
+                        ? 'Waktu koneksi habis (Timeout 30 detik)'
+                        : 'Koneksi jaringan terputus (tidak ada respons server)') + '</div>')
+                    : ('<div><strong>Kode:</strong> HTTP ' + escapeHtml(status) + escapeHtml(statusText) + ' (' + escapeHtml(textStatus || 'error') + ')</div>')
+            ];
+            if (serverMsg) {
+                diagLines.push('<div><strong>Pesan Server:</strong> ' + escapeHtml(serverMsg) + '</div>');
+            }
+
+            const html =
+                '<p class="mb-2">' + escapeHtml(detail) + '</p>' +
+                '<div class="text-start small mt-3 p-2 bg-light border rounded text-secondary">' +
+                diagLines.join('') +
+                '</div>';
+
+            return { title: title, html: html };
+        }
+
+        // Client Error Telemetry ditangani global di layouts/app.blade.php (window.kuisionerQueueClientError & window.kuisionerFlushClientError)
+
+        // Keep-alive session & sinkronisasi CSRF token berkala
+        let lastKeepAliveAt = Date.now();
+        let keepAliveInFlight = false;
+
+        function pingKeepAlive() {
+            if (keepAliveInFlight) {
+                return;
+            }
+            keepAliveInFlight = true;
+
+            $.ajax({
+                url: '{{ route('kuisioner.keepAlive') }}',
+                type: 'GET',
+                dataType: 'json',
+                headers: {
+                    'Accept': 'application/json'
+                },
+                timeout: 15000,
+                success: function(data) {
+                    lastKeepAliveAt = Date.now();
+                    if (data && data.ok && data.csrf_token) {
+                        $('meta[name="csrf-token"]').attr('content', data.csrf_token);
+                        $('#formKuisioner input[name="_token"]').val(data.csrf_token);
+                        $('#sessionKeepAliveAlert').addClass('d-none');
+                        if (typeof window.kuisionerFlushClientError === 'function') {
+                            window.kuisionerFlushClientError();
+                        }
+                    }
+                },
+                error: function(xhr, textStatus) {
+                    const status = xhr ? xhr.status : 0;
+                    if (typeof window.kuisionerQueueNetworkError === 'function') {
+                        const diag = getCurrentStepDiagnostic();
+                        const netMsg = textStatus === 'timeout'
+                            ? 'Keep-alive session timeout (15 detik) saat mengisi kuisioner.'
+                            : (textStatus === 'parsererror'
+                                ? 'Keep-alive menerima respons non-JSON/HTML proxy saat mengisi kuisioner.'
+                                : 'Koneksi terputus saat keep-alive session kuisioner.');
+                        window.kuisionerQueueNetworkError(xhr, textStatus, netMsg, diag);
+                    }
+                    if (status === 401 || status === 403 || status === 419) {
+                        const msg = (xhr.responseJSON && xhr.responseJSON.message)
+                            ? xhr.responseJSON.message
+                            : 'Sesi login/halaman telah kedaluwarsa.';
+                        $('#sessionKeepAliveAlertText').text(
+                            'Perhatian (HTTP ' + status + '): ' + msg + ' Jangan langsung tutup halaman jika masih ada jawaban yang perlu disalin sebelum login ulang.'
+                        );
+                        $('#sessionKeepAliveAlert').removeClass('d-none');
+                    }
+                },
+                complete: function() {
+                    keepAliveInFlight = false;
+                }
+            });
+        }
+
+        setInterval(pingKeepAlive, 10 * 60 * 1000);
+
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible' && (Date.now() - lastKeepAliveAt) >= 5 * 60 * 1000) {
+                pingKeepAlive();
+            }
+        });
+
+        window.addEventListener('online', function() {
+            if ((Date.now() - lastKeepAliveAt) >= 2 * 60 * 1000) {
+                pingKeepAlive();
+            }
+        });
 
         // Deskripsi Dinamis (Bagian Kronologi & Info)
         $('.check-input-trigger').on('change', function() {
@@ -666,8 +899,24 @@
                 cancelButtonText: 'Periksa Lagi'
             }).then((result) => {
                 if (result.isConfirmed) {
-                    $('#formKuisioner').attr('action', '{{ route('kuisioner.submitAll') }}');
-                    $('#formKuisioner').submit();
+                    const $form = $('#formKuisioner');
+                    const diag = getCurrentStepDiagnostic();
+                    const diagMap = {
+                        diag_step_id: diag.step_id || '',
+                        diag_step_type: diag.step_type || '',
+                        diag_step_label: diag.step_label || '',
+                        diag_pertanyaan_text: diag.pertanyaan_text || ''
+                    };
+                    Object.entries(diagMap).forEach(([fieldName, fieldVal]) => {
+                        let $hidden = $form.children('input[type="hidden"][name="' + fieldName + '"]');
+                        if ($hidden.length === 0) {
+                            $hidden = $('<input>', { type: 'hidden', name: fieldName });
+                            $form.append($hidden);
+                        }
+                        $hidden.val(fieldVal);
+                    });
+                    $form.attr('action', '{{ route('kuisioner.submitAll') }}');
+                    $form.submit();
                 }
             });
         });

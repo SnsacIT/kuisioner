@@ -27,6 +27,12 @@
                             
                             <form action="{{ route('kuisioner.storeHistoryCabang') }}" method="POST" id="historyForm">
                                 @csrf
+                                @include('layouts.partials.form-diag-fields', [
+                                    'stepId' => 'cabang_history',
+                                    'stepType' => 'cabang_history',
+                                    'stepLabel' => 'Tahap Awal 3/3: History Cabang',
+                                    'cabangSelector' => '#historyForm .cabang-block select',
+                                ])
                                 
                                 <div id="cabang-container">
                                     <!-- Blok Cabang History Pertama (Bisa dihapus) -->

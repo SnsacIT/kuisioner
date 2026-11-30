@@ -50,6 +50,7 @@
   {{-- ===================== JAVASCRIPT ===================== --}}
 
   @include('layouts.script')
+  @include('layouts.partials.client-error-telemetry')
 
   {{-- 5. Page Specific Scripts --}}
   @stack('scripts')
